@@ -6,7 +6,7 @@ details{border:1px solid #8886;padding:8px;margin:8px 0}summary{font-weight:700;
 <h1>Saisons et classements</h1>
 <p>Dans chaque saison : colle les équipes, une par ligne, dans l’ordre du classement. Le barème s’affiche à côté. Une case vide reste vide.</p>
 <p><button id="dl">Télécharger corrections.json</button> Reprendre un fichier : <input type="file" id="fc" accept=".json"> <span id="etat" role="status"></span></p>
-<p>Sauvegarde actuelle : <input type="file" id="fs" accept=".json"> <span id="etat3" role="status"></span></p>
+<p><b>Commence ici : choisis ton fichier ballon-dor-sauvegarde.json</b> <input type="file" id="fs" accept=".json"> <span id="etat3" role="status"></span></p>
 <h2>Joueurs (toutes les saisons)</h2>
 <textarea id="noms" aria-label="Noms des joueurs" placeholder="Un nom de joueur par ligne"></textarea>
 <button id="okj">Ajouter ces joueurs</button> <span id="etat2" role="status"></span>
@@ -23,7 +23,7 @@ const TYPES=['wc','euro','can','copa','asie','gold'];
 const coef=r=>r>50?1:(20-Math.floor((r-1)/5))/10;
 let D={rangs:{},coefs:{},joueurs:[]};
 TYPES.forEach(t=>D.rangs[t+'|2025']=FIFA2026);
-function fusion(c){D={rangs:{...D.rangs,...c.rangs},coefs:{...D.coefs,...c.coefs},joueurs:c.joueurs||D.joueurs}}
+function fusion(c){D={equipes:{...D.equipes,...c.equipes},rangs:{...D.rangs,...c.rangs},coefs:{...D.coefs,...c.coefs},joueurs:c.joueurs||D.joueurs}}
 try{const m=localStorage.getItem('saisons');if(m)fusion(JSON.parse(m))}catch(e){}
 function garder(){try{localStorage.setItem('saisons',JSON.stringify(D))}catch(e){$('etat').textContent='Sauvegarde du navigateur impossible : télécharge le fichier.'}}
 function bloc(titre,cles){
@@ -32,7 +32,9 @@ function bloc(titre,cles){
   const voir=l=>{t.replaceChildren();const tr=el('tr');['Rang','Équipe','Points'].forEach(v=>tr.append(el('th',v)));t.append(tr);
     l.forEach((n,i)=>{const r=el('tr');[i+1,n,coef(i+1).toFixed(1)].forEach(v=>r.append(el('td',v)));t.append(r)})};
   const lignes=()=>a.value.split('\n').map(v=>v.trim()).filter(Boolean);
-  a.oninput=()=>{const l=lignes();cles.forEach(k=>D.rangs[k]=l);voir(l);garder()};
+  a.oninput=()=>{const l=lignes(),[type,an]=cles[0].split('|');
+    for(const k of Object.keys(D.equipes||{})){const [s,g]=k.split('|');if(s===an&&(type==='uefa'?!g.startsWith('Sélection:')&&g!=='Championnat':g.startsWith('Sélection:')))delete D.equipes[k]}
+    cles.forEach(k=>D.rangs[k]=l);voir(l);garder()};
   voir(lignes());x.append(t);c.append(a,x);s.append(el('h3',titre),c);return s;
 }
 const cleNom=n=>n.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
@@ -52,10 +54,10 @@ function page(){
   $('s').replaceChildren();
   for(let an=2007;an<=2026;an++){
     const d=el('details'),g=el('div');g.className='deux';let fait=false;
-    d.append(el('summary','Saison '+an+'-'+(an+1)),g,calcul(an));
-    d.ontoggle=()=>{if(!d.open||fait)return;fait=true;
+    const c=calcul(an);d.append(el('summary','Saison '+an+'-'+(an+1)),c,g);
+    d.ontoggle=()=>{if(!d.open||fait)return;fait=true;c.voir();
       g.append(bloc('UEFA (clubs), avant la saison',['uefa|'+an]),bloc('FIFA (sélections)'+(TOURNOIS[an]?' : '+TOURNOIS[an]:''),TYPES.map(t=>t+'|'+an)))};
-    $('s').append(d);
+    $('s').append(d);if(an===2025)d.open=true;
   }
 }
 $('fc').onchange=async()=>{try{fusion(JSON.parse(await $('fc').files[0].text()));normaliser();garder();page();joueurs();$('etat').textContent='Fichier repris.'}catch(e){$('etat').textContent='Fichier illisible.'}};
@@ -82,7 +84,7 @@ function indexer(liste){return liste.flatMap((n,i)=>{const v=VARIANTES.find(g=>g
 function reprendre(texte,manuel){
   const f=JSON.parse(texte);let local={};
   try{local=manuel?{}:JSON.parse(localStorage.getItem('saisons'))||{}}catch(e){}
-  D={rangs:{...D.rangs,...f.rangs,...local.rangs},coefs:{...D.coefs,...f.coefs,...local.coefs},joueurs:[...D.joueurs,...(f.joueurs||[])]};
+  D={equipes:{...D.equipes,...f.equipes,...local.equipes},rangs:{...D.rangs,...f.rangs,...local.rangs},coefs:{...D.coefs,...f.coefs,...local.coefs},joueurs:[...D.joueurs,...(f.joueurs||[])]};
   const valides=new Set(D.joueurs.filter(p=>p.statut==='valide').map(p=>cleNom(p.nom)));
   normaliser();D.joueurs.forEach(p=>{if(valides.has(cleNom(p.nom)))p.statut='valide'});page();
 }
@@ -90,9 +92,45 @@ function chargerSauvegarde(d,manuel){
   SAUVE=d;const noms=[];
   if(d['bo:admin'])reprendre(d['bo:admin'],manuel);
   for(const [k,v] of Object.entries(d))if(k.startsWith('bo:classementv18:'))for(const j of Object.values(JSON.parse(v)))noms.push(j.nom);
-  ajouter(noms,D.joueurs);const connus=new Set(noms.map(cleNom));
+  for(const [k,v] of Object.entries(d))if(k.startsWith('bo:noms:'))noms.push(...lireNoms(v));
+  ajouter(noms,D.joueurs);const connus=new Set(Object.entries(d).filter(([k])=>k.startsWith('bo:classementv18:')).flatMap(([,v])=>Object.values(JSON.parse(v)).map(j=>cleNom(j.nom))));
   D.joueurs.forEach(p=>{if(connus.has(cleNom(p.nom)))p.statut='valide'});
-  garder();joueurs();$('etat3').textContent='Sauvegarde chargée.';
+  garder();joueurs();page();$('etat3').textContent='Sauvegarde chargée.';
+}
+function lireNoms(v){if(!v)return [];let t=v;try{t=JSON.parse(v)}catch(e){}return String(t).split('\n').map(n=>n.trim()).filter(Boolean)}
+/* équipes de la sauvegarde, par compétition, avec le coefficient appliqué (modifiable) */
+const NOMCOMP={wc:'Mondial',euro:'Euro',can:'CAN',copa:'Copa América',asie:'Coupe d’Asie',gold:'Gold Cup'};
+const groupeDe=y=>y.cat==='Sélection'?'Sélection:'+y.comp:y.cat;
+const adversaireDe=y=>{const e=y.m.split(' – ');return e.length===2&&e.includes(y.eq)?e[e[0]===y.eq?1:0]:null};
+const tranche=c=>{const k=Math.round((2-c)*10);return c<=1?'51 et plus':(5*k+1)+' à '+(5*k+5)};
+function appliques(an){
+  const s=el('div'),groupes={};
+  if(!SAUVE){s.append(el('p','Charge ton fichier JSON en haut de la page pour voir les équipes.'));return s}
+  for(const [k,v] of Object.entries(SAUVE)){
+    if(!k.startsWith('bo:classementv18:'))continue;
+    for(const j of Object.values(JSON.parse(v)))for(const l of j.lignes){
+      const y=Array.isArray(l)?{cat:l[0],adv:l[3],d:l[4],m:l[5],eq:l[7],comp:l[8]}:l,autre=saisonDe(y)===an&&adversaireDe(y);
+      if(!autre)continue;
+      const g=groupeDe(y),m=groupes[g]||(groupes[g]=new Map());
+      (m.get(autre)||m.set(autre,new Set()).get(autre)).add(y.adv);
+    }
+  }
+  for(const g of Object.keys(groupes).sort()){
+    const m=groupes[g],nation=g.startsWith('Sélection:'),d=el('details'),t=el('table'),h=el('tr');
+    d.append(el('summary',(nation?'Sélections, '+(NOMCOMP[g.slice(10)]||g.slice(10)):g)+' : '+m.size+' équipes'),t);
+    ['Rang (déduit)',nation?'Nation':'Club','Coefficient'].forEach(v=>h.append(el('th',v)));t.append(h);
+    [...m].sort((a,b)=>Math.max(...b[1])-Math.max(...a[1])||a[0].localeCompare(b[0])).forEach(([n,c])=>{
+      const key=an+'|'+g+'|'+n,r=el('tr'),i=el('input'),td=el('td'),vals=[...c].sort();
+      i.type='number';i.step='0.1';i.min='1';i.max='2';i.setAttribute('aria-label','Coefficient '+n);
+      i.value=D.equipes?.[key]??(c.size===1?vals[0]:'');
+      i.onchange=()=>{D.equipes=D.equipes||{};const v=+i.value;v>=1&&v<=2?D.equipes[key]=v:delete D.equipes[key];garder()};
+      td.append(i);if(c.size>1)td.append(el('span',' ⚠ plusieurs valeurs : '+vals.join(' / ')));
+      r.append(el('td',c.size===1?tranche(vals[0]):'?'),el('td',n),td);t.append(r);
+    });
+    s.append(d);
+  }
+  if(!Object.keys(groupes).length)s.append(el('p','Aucun match pour cette saison dans le fichier.'));
+  return s;
 }
 function recalculer(an){
   if(!SAUVE)return 'Charge d’abord ballon-dor-sauvegarde.json.';
@@ -103,7 +141,7 @@ function recalculer(an){
     j.lignes=j.lignes.map(l=>{
       const t=Array.isArray(l),y=t?{cat:l[0],niv:l[2],adv:l[3],d:l[4],m:l[5],note:l[6],eq:l[7],comp:l[8]}:l;
       if(saisonDe(y)!==an)return l;
-      vus++;let adv=D.coefs[y.d+'|'+y.m+'|'+(y.eq||'')];
+      vus++;let adv=D.coefs[y.d+'|'+y.m+'|'+(y.eq||'')]||D.equipes?.[an+'|'+groupeDe(y)+'|'+adversaireDe(y)];
       if(!adv&&y.cat!=='Championnat'){
         const cle=(y.cat==='Sélection'?y.comp:'uefa')+'|'+an;
         if(!D.rangs[cle]?.length)return l;
@@ -118,24 +156,21 @@ function recalculer(an){
     });
     if(touche)j.total=j.lignes.reduce((s,l)=>s+(Array.isArray(l)?l[6]*l[2]*l[3]:l.pts),0);
   }
-  /* les nouveaux joueurs validés entrent dans la saison recalculée */
-  let bloc=blocs.find(b=>b[0]==='bo:classementv18:'+an);
-  const presents=new Set(blocs.flatMap(b=>Object.values(b[1]).map(j=>cleNom(j.nom))));
-  for(const p of D.joueurs){
-    if(p.statut!=='valide'||presents.has(cleNom(p.nom)))continue;
-    if(!bloc){bloc=['bo:classementv18:'+an,{}];blocs.push(bloc)}
-    bloc[1]['ajout:'+cleNom(p.nom)]={nom:p.nom,total:0,sans:0,ignores:[],lignes:[]};nouveaux++;
-  }
+  /* les nouveaux noms vont dans la liste bo:noms de la saison */
+  const liste=lireNoms(SAUVE['bo:noms:'+an]),copie=liste.map(nom=>({nom}));
+  nouveaux=ajouter(D.joueurs.map(p=>p.nom),copie);
+  if(nouveaux)SAUVE['bo:noms:'+an]=JSON.stringify(copie.map(p=>p.nom).join('\n'));
   for(const [k,c] of blocs)SAUVE[k]=JSON.stringify(c);
-  return vus+' match(s), '+changes+' coefficient(s) modifié(s), '+nouveaux+' nouveau(x) joueur(s).'+(rates.size?' Adversaire non reconnu (ancien coefficient gardé) : '+[...rates].join(' ; '):'');
+  return vus+' match(s), '+changes+' coefficient(s) modifié(s), '+nouveaux+' nom(s) ajouté(s) à la liste de la saison.'+(rates.size?' Adversaire non reconnu (ancien coefficient gardé) : '+[...rates].join(' ; '):'');
 }
 function calcul(an){
   const s=el('p'),b=el('button','Recalculer la saison '+an+'-'+(an+1)),r=el('span');r.setAttribute('role','status');
-  b.onclick=()=>{r.textContent=recalculer(an)};s.append(b,r);return s;
+  const z=el('div');s.voir=()=>z.replaceChildren(appliques(an));
+  b.onclick=()=>{r.textContent=recalculer(an);s.voir()};s.append(b,r,z);return s;
 }
 $('fs').onchange=async()=>{try{chargerSauvegarde(JSON.parse(await $('fs').files[0].text()),true)}catch(e){$('etat3').textContent='Fichier illisible.'}};
 $('dls').onclick=()=>{if(!SAUVE){$('etat3').textContent='Charge d’abord la sauvegarde.';return}SAUVE['bo:admin']=JSON.stringify(D);const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(SAUVE)],{type:'application/json'}));a.download='ballon-dor-sauvegarde.json';a.click()};
 $('val').onclick=()=>{D.joueurs.forEach(p=>p.statut='valide');garder();joueurs()};
-fetch('ballon-dor-sauvegarde.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(d=>d&&chargerSauvegarde(d)).catch(()=>{});
+fetch('ballon-dor-sauvegarde.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>chargerSauvegarde(d)).catch(()=>{$('etat3').textContent='Aucun fichier chargé pour le moment : choisis-le avec le bouton ci-contre.'});
 normaliser();page();joueurs();
 </script></body></html>
