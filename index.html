@@ -32,7 +32,7 @@ function bloc(titre,cles){
   const voir=l=>{t.replaceChildren();const tr=el('tr');['Rang','Équipe','Points'].forEach(v=>tr.append(el('th',v)));t.append(tr);
     l.forEach((n,i)=>{const r=el('tr');[i+1,n,coef(i+1).toFixed(1)].forEach(v=>r.append(el('td',v)));t.append(r)})};
   const lignes=()=>a.value.split('\n').map(v=>v.trim()).filter(Boolean);
-  a.oninput=()=>{const l=lignes();cles.forEach(k=>l.length?D.rangs[k]=l:delete D.rangs[k]);voir(l);garder()};
+  a.oninput=()=>{const l=lignes();cles.forEach(k=>D.rangs[k]=l);voir(l);garder()};
   voir(lignes());x.append(t);c.append(a,x);s.append(el('h3',titre),c);return s;
 }
 const cleNom=n=>n.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
@@ -78,8 +78,17 @@ function rangs(texte,noms){
 let SAUVE=null;
 const saisonDe=x=>x.d.startsWith('2020-08')&&['Coupe nationale','Ligue des champions','Ligue Europa'].includes(x.cat)?2019:+x.d.slice(0,4)-(+x.d.slice(5,7)<8?1:0);
 function indexer(liste){return liste.flatMap((n,i)=>{const v=VARIANTES.find(g=>g.includes(cleEq(n)))||[];return [n,...(AUTRES[n]?AUTRES[n].split('|'):[]),...v].map(a=>[mots(a),i+1])}).sort((a,b)=>b[0].length-a[0].length)}
-function chargerSauvegarde(d){
+/* réglages rangés dans la sauvegarde (clé bo:admin). Fichier choisi à la main : il l’emporte ; chargement automatique : la saisie du navigateur l’emporte */
+function reprendre(texte,manuel){
+  const f=JSON.parse(texte);let local={};
+  try{local=manuel?{}:JSON.parse(localStorage.getItem('saisons'))||{}}catch(e){}
+  D={rangs:{...D.rangs,...f.rangs,...local.rangs},coefs:{...D.coefs,...f.coefs,...local.coefs},joueurs:[...D.joueurs,...(f.joueurs||[])]};
+  const valides=new Set(D.joueurs.filter(p=>p.statut==='valide').map(p=>cleNom(p.nom)));
+  normaliser();D.joueurs.forEach(p=>{if(valides.has(cleNom(p.nom)))p.statut='valide'});page();
+}
+function chargerSauvegarde(d,manuel){
   SAUVE=d;const noms=[];
+  if(d['bo:admin'])reprendre(d['bo:admin'],manuel);
   for(const [k,v] of Object.entries(d))if(k.startsWith('bo:classementv18:'))for(const j of Object.values(JSON.parse(v)))noms.push(j.nom);
   ajouter(noms,D.joueurs);const connus=new Set(noms.map(cleNom));
   D.joueurs.forEach(p=>{if(connus.has(cleNom(p.nom)))p.statut='valide'});
@@ -97,7 +106,7 @@ function recalculer(an){
       vus++;let adv=D.coefs[y.d+'|'+y.m+'|'+(y.eq||'')];
       if(!adv&&y.cat!=='Championnat'){
         const cle=(y.cat==='Sélection'?y.comp:'uefa')+'|'+an;
-        if(!D.rangs[cle])return l;
+        if(!D.rangs[cle]?.length)return l;
         const n=cache[cle]||(cache[cle]=indexer(D.rangs[cle])),moi=rangs(y.eq||'',n)[0],autres=rangs(y.m,n).filter(r=>r!==moi);
         if(!moi||autres.length!==1){rates.add(y.d+' '+y.m);return l}
         adv=coef(autres[0]);
@@ -124,8 +133,8 @@ function calcul(an){
   const s=el('p'),b=el('button','Recalculer la saison '+an+'-'+(an+1)),r=el('span');r.setAttribute('role','status');
   b.onclick=()=>{r.textContent=recalculer(an)};s.append(b,r);return s;
 }
-$('fs').onchange=async()=>{try{chargerSauvegarde(JSON.parse(await $('fs').files[0].text()))}catch(e){$('etat3').textContent='Fichier illisible.'}};
-$('dls').onclick=()=>{if(!SAUVE){$('etat3').textContent='Charge d’abord la sauvegarde.';return}const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(SAUVE)],{type:'application/json'}));a.download='ballon-dor-sauvegarde.json';a.click()};
+$('fs').onchange=async()=>{try{chargerSauvegarde(JSON.parse(await $('fs').files[0].text()),true)}catch(e){$('etat3').textContent='Fichier illisible.'}};
+$('dls').onclick=()=>{if(!SAUVE){$('etat3').textContent='Charge d’abord la sauvegarde.';return}SAUVE['bo:admin']=JSON.stringify(D);const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(SAUVE)],{type:'application/json'}));a.download='ballon-dor-sauvegarde.json';a.click()};
 $('val').onclick=()=>{D.joueurs.forEach(p=>p.statut='valide');garder();joueurs()};
 fetch('ballon-dor-sauvegarde.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(d=>d&&chargerSauvegarde(d)).catch(()=>{});
 normaliser();page();joueurs();
