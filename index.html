@@ -1,65 +1,132 @@
 <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Administration – Mon Ballon d’Or</title>
-<style>:root{color-scheme:light dark}body{font:15px system-ui,sans-serif;margin:16px;max-width:900px}input,select,button,textarea{font:inherit;margin:3px;padding:5px}textarea{width:100%;box-sizing:border-box;height:260px}td,th{padding:3px 8px;text-align:left;border-bottom:1px solid #8884}.x{overflow:auto;max-height:60vh}</style></head><body>
-<h1>Administration</h1>
-<p>1. Les données se chargent seules, ou choisis les fichiers. 2. Modifie. 3. Télécharge <b>corrections.json</b> et dépose-le à côté d’index.html.</p>
-<p>Sauvegarde : <input type="file" id="fs" accept=".json"> Corrections existantes : <input type="file" id="fc" accept=".json"></p>
-<p id="etat" role="status"></p>
-<h2>Classements de référence</h2>
-<select id="cle"></select>
-<p>Un pays ou club par ligne, dans l’ordre (ligne 1 = rang 1). Vide = on garde les coefficients de la sauvegarde.</p>
-<textarea id="liste"></textarea><button id="okl">Valider ce classement</button>
-<h2>Coefficients utilisés (sans les notes)</h2>
-<input id="q" type="search" placeholder="Filtrer un match"><div class="x"><table id="t"></table></div>
-<h2>Ajouter un joueur</h2>
-<input id="nom" placeholder="Nom"><input id="club" placeholder="Club"><input id="nation" placeholder="Sélection"><input id="an" type="number" value="2025" aria-label="Année de début de saison"><button id="okj">Ajouter</button><ul id="joueurs"></ul>
-<h2>Autres données de la sauvegarde</h2><div id="autres"></div>
-<p><button id="dl">Télécharger corrections.json</button></p>
+<title>Saisons et classements</title>
+<style>:root{color-scheme:light dark}body{font:15px system-ui,sans-serif;margin:16px auto;padding:0 12px;max-width:1000px}input,button,textarea{font:inherit;margin:3px;padding:5px}
+details{border:1px solid #8886;padding:8px;margin:8px 0}summary{font-weight:700;cursor:pointer}.deux{display:flex;flex-wrap:wrap;gap:16px}.deux>section{flex:1 1 380px;min-width:0}
+.cote{display:flex;gap:8px}textarea{white-space:pre}.cote textarea{width:45%;height:320px}#noms{display:block;width:100%;box-sizing:border-box;height:200px}.x{flex:1;height:330px;overflow:auto}td,th{padding:2px 6px;border-bottom:1px solid #8884;text-align:left}</style></head><body>
+<h1>Saisons et classements</h1>
+<p>Dans chaque saison : colle les équipes, une par ligne, dans l’ordre du classement. Le barème s’affiche à côté. Une case vide reste vide.</p>
+<p><button id="dl">Télécharger corrections.json</button> Reprendre un fichier : <input type="file" id="fc" accept=".json"> <span id="etat" role="status"></span></p>
+<p>Sauvegarde actuelle : <input type="file" id="fs" accept=".json"> <span id="etat3" role="status"></span></p>
+<h2>Joueurs (toutes les saisons)</h2>
+<textarea id="noms" aria-label="Noms des joueurs" placeholder="Un nom de joueur par ligne"></textarea>
+<button id="okj">Ajouter ces joueurs</button> <span id="etat2" role="status"></span>
+<p id="nb"></p><button id="val">J’ai vérifié ces noms : tout valider</button><ul id="liste" style="max-height:240px;overflow:auto"></ul>
+<h2>Classements par saison</h2>
+<main id="s"></main>
+<p><button id="dls">Télécharger ballon-dor-sauvegarde.json</button></p>
 <script>
 const $=id=>document.getElementById(id);
 const el=(t,x)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;return e};
 const FIFA2026=`Argentina,Spain,France,England,Portugal,Brazil,Morocco,Netherlands,Belgium,Germany,Croatia,Italy,Colombia,Mexico,Senegal,Uruguay,USA,Japan,Switzerland,IR Iran,Denmark,Türkiye,Ecuador,Austria,Korea Republic,Nigeria,Australia,Algeria,Egypt,Canada,Norway,Ukraine,Côte d'Ivoire,Panama,Russia,Poland,Wales,Sweden,Hungary,Czechia,Paraguay,Scotland,Serbia,Cameroon,Tunisia,Congo DR,Slovakia,Greece,Venezuela,Uzbekistan,Chile,Peru,Costa Rica,Romania,Mali,Qatar,Iraq,Republic of Ireland,Slovenia,South Africa,Saudi Arabia,Burkina Faso,Jordan,Bosnia and Herzegovina,Honduras,Albania,Cabo Verde,United Arab Emirates,North Macedonia,Northern Ireland,Jamaica,Georgia,Ghana,Iceland,Finland,Israel,Bolivia,Kosovo,Oman,Montenegro,Guinea,Curaçao,Haiti,Syria,New Zealand,Gabon,Bulgaria,Angola,Uganda,Zambia,China PR,Bahrain,Benin,Thailand,Palestine,Belarus,Guatemala,Luxembourg,Vietnam,El Salvador,Tajikistan,Trinidad and Tobago,Mozambique,Madagascar,Equatorial Guinea,Kyrgyz Republic,Armenia,Comoros,Kenya,Libya,Kazakhstan,Tanzania,Mauritania,Niger,Lebanon,The Gambia,Sudan,Indonesia,Togo,DPR Korea,Namibia,Sierra Leone,Faroe Islands,Cyprus,Suriname,Azerbaijan,Estonia,Rwanda,Malawi,Zimbabwe,Nicaragua,Guinea-Bissau,Kuwait`.split(',');
-const NOMS={wc:'Coupe du monde',euro:'Euro',can:'CAN',copa:'Copa América',asie:'Coupe d’Asie',gold:'Gold Cup',uefa:'UEFA (début de saison)'};
-let CORR={rangs:{},coefs:{},joueurs:[]},M=new Map();
-const saison=(d,cat)=>d.startsWith('2020-08')&&['Coupe nationale','Ligue des champions','Ligue Europa'].includes(cat)?2019:+d.slice(0,4)-(+d.slice(5,7)<8?1:0);
-function charger(d){
-  M=new Map();const cles=new Set(['wc|2025',...Object.keys(CORR.rangs)]);$('autres').replaceChildren();
-  for(const [k,v] of Object.entries(d)){
-    if(!k.startsWith('bo:classementv18:')){const s=el('details'),a=el('textarea');a.readOnly=true;a.value=typeof v==='string'?v:JSON.stringify(v,null,1);s.append(el('summary',k),a);$('autres').append(s);continue}
-    for(const j of Object.values(JSON.parse(v)))for(const l of j.lignes){
-      const x=Array.isArray(l)?{cat:l[0],adv:l[3],d:l[4],m:l[5],eq:l[7],comp:l[8]}:l,an=saison(x.d,x.cat);
-      const cle=(x.cat==='Sélection'?x.comp:'uefa')+'|'+an;
-      if(x.cat!=='Championnat')cles.add(cle);
-      M.set(x.d+'|'+x.m+'|'+(x.eq||''),{...x,an});
-    }
-  }
-  $('cle').replaceChildren(...[...cles].sort().map(c=>{const [t,a]=c.split('|');return new Option((NOMS[t]||t)+' '+a+'-'+(+a+1),c)}));
-  $('cle').value='wc|2025';montrer();matchs();joueurs();
+const TOURNOIS={2007:'Euro 2008, CAN 2008',2008:'Gold Cup 2009',2009:'Mondial 2010, CAN 2010',2010:'Copa América 2011, Coupe d’Asie 2011, Gold Cup 2011',2011:'Euro 2012, CAN 2012',2012:'CAN 2013, Gold Cup 2013',2013:'Mondial 2014',2014:'Copa América 2015, CAN 2015, Coupe d’Asie 2015, Gold Cup 2015',2015:'Euro 2016, Copa América 2016',2016:'CAN 2017, Gold Cup 2017',2017:'Mondial 2018',2018:'Copa América 2019, CAN 2019, Coupe d’Asie 2019, Gold Cup 2019',2019:'',2020:'Euro 2021, Copa América 2021, Gold Cup 2021',2021:'CAN 2022, Gold Cup 2021',2022:'Mondial 2022, Gold Cup 2023',2023:'Euro 2024, Copa América 2024, CAN 2024, Coupe d’Asie 2024',2024:'Gold Cup 2025',2025:'Mondial 2026, CAN 2025',2026:'Coupe d’Asie 2027, Gold Cup 2027, CAN 2027'};
+const TYPES=['wc','euro','can','copa','asie','gold'];
+const coef=r=>r>50?1:(20-Math.floor((r-1)/5))/10;
+let D={rangs:{},coefs:{},joueurs:[]};
+TYPES.forEach(t=>D.rangs[t+'|2025']=FIFA2026);
+function fusion(c){D={rangs:{...D.rangs,...c.rangs},coefs:{...D.coefs,...c.coefs},joueurs:c.joueurs||D.joueurs}}
+try{const m=localStorage.getItem('saisons');if(m)fusion(JSON.parse(m))}catch(e){}
+function garder(){try{localStorage.setItem('saisons',JSON.stringify(D))}catch(e){$('etat').textContent='Sauvegarde du navigateur impossible : télécharge le fichier.'}}
+function bloc(titre,cles){
+  const s=el('section'),c=el('div'),a=el('textarea'),x=el('div'),t=el('table');c.className='cote';x.className='x';a.setAttribute('aria-label',titre);
+  a.value=(D.rangs[cles[0]]||cles.map(k=>D.rangs[k]).find(Boolean)||[]).join('\n');
+  const voir=l=>{t.replaceChildren();const tr=el('tr');['Rang','Équipe','Points'].forEach(v=>tr.append(el('th',v)));t.append(tr);
+    l.forEach((n,i)=>{const r=el('tr');[i+1,n,coef(i+1).toFixed(1)].forEach(v=>r.append(el('td',v)));t.append(r)})};
+  const lignes=()=>a.value.split('\n').map(v=>v.trim()).filter(Boolean);
+  a.oninput=()=>{const l=lignes();cles.forEach(k=>l.length?D.rangs[k]=l:delete D.rangs[k]);voir(l);garder()};
+  voir(lignes());x.append(t);c.append(a,x);s.append(el('h3',titre),c);return s;
 }
-function montrer(){const c=$('cle').value;$('liste').value=(CORR.rangs[c]||(c==='wc|2025'?FIFA2026:[])).join('\n')}
-function matchs(){
-  const q=$('q').value.toLowerCase(),t=$('t');t.replaceChildren();
-  const l=[...M].filter(([k])=>k.toLowerCase().includes(q)).sort((a,b)=>b[1].d.localeCompare(a[1].d));
-  for(const [k,x] of l.slice(0,200)){
-    const tr=el('tr'),i=el('input');i.type='number';i.step='.1';i.min='1';i.max='2';i.value=CORR.coefs[k]??x.adv;
-    i.onchange=()=>{const v=+i.value;v>=1&&v<=2?CORR.coefs[k]=v:delete CORR.coefs[k]};
-    const td=el('td');td.append(i);
-    tr.append(el('td',x.d),el('td',x.m),el('td',x.eq||'?'),el('td',x.cat==='Sélection'?NOMS[x.comp]||x.comp:x.cat),td);t.append(tr);
-  }
-  if(l.length>200)t.append(el('caption','200 premiers sur '+l.length+' : utilise le filtre.'));
+const cleNom=n=>n.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+/* une seule liste pour toutes les saisons, sans doublons */
+function ajouter(noms,liste){
+  const vus=new Set(liste.map(p=>cleNom(p.nom)));let n=0;
+  for(const v of noms){const nom=v.replace(/\s+/g,' ').trim(),k=cleNom(nom);if(!k||vus.has(k))continue;vus.add(k);liste.push({nom,statut:'a_verifier'});n++}
+  return n;
 }
-function joueurs(){$('joueurs').replaceChildren(...CORR.joueurs.map((p,n)=>{const li=el('li',[p.nom,p.club,p.nation,p.saison].join(' · ')+' '),b=el('button','Retirer');b.onclick=()=>{CORR.joueurs.splice(n,1);joueurs()};li.append(b);return li}))}
-let SAUVE={};
-const lireFichier=async i=>JSON.parse(await i.files[0].text());
-$('fs').onchange=async()=>{try{charger(SAUVE=await lireFichier($('fs')));$('etat').textContent='Sauvegarde chargée.'}catch(e){$('etat').textContent='Fichier illisible.'}};
-$('fc').onchange=async()=>{try{CORR={...CORR,...await lireFichier($('fc'))};charger(SAUVE)}catch(e){$('etat').textContent='Fichier illisible.'}};
-$('cle').onchange=montrer;$('q').oninput=matchs;
-$('okl').onclick=()=>{const c=$('cle').value,l=$('liste').value.split('\n').map(s=>s.trim()).filter(Boolean);l.length?CORR.rangs[c]=l:delete CORR.rangs[c];$('etat').textContent='Classement validé ('+l.length+' lignes). Pense à télécharger.'};
-$('okj').onclick=()=>{const nom=$('nom').value.trim();if(!nom)return;CORR.joueurs.push({nom,club:$('club').value.trim(),nation:$('nation').value.trim(),saison:+$('an').value});$('nom').value='';joueurs()};
-$('dl').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(CORR,null,1)],{type:'application/json'}));a.download='corrections.json';a.click()};
-(async()=>{
-  try{const c=await fetch('corrections.json',{cache:'no-cache'});if(c.ok)CORR={...CORR,...await c.json()}}catch(e){}
-  try{const r=await fetch('ballon-dor-sauvegarde.json',{cache:'no-cache'});if(!r.ok)throw 0;SAUVE=await r.json()}catch(e){$('etat').textContent='Choisis le fichier de sauvegarde.'}
-  charger(SAUVE);
-})();
+function joueurs(){
+  const u=$('liste');u.replaceChildren(...D.joueurs.map(p=>{const li=el('li',p.nom+(p.statut==='valide'?' (validé) ':' (à vérifier) ')),r=el('button','Retirer');r.onclick=()=>{D.joueurs.splice(D.joueurs.indexOf(p),1);garder();joueurs()};li.append(r);return li}));
+  $('nb').textContent=D.joueurs.length+' joueur(s)';
+}
+function normaliser(){const l=[];for(const p of D.joueurs){if(ajouter([p.nom],l)&&p.statut)l[l.length-1].statut=p.statut}D.joueurs=l}
+$('okj').onclick=()=>{const t=$('noms').value.split('\n'),total=t.filter(v=>v.trim()).length,n=ajouter(t,D.joueurs);$('noms').value='';garder();joueurs();$('etat2').textContent=n+' ajouté(s), '+(total-n)+' doublon(s) ignoré(s).'};
+function page(){
+  $('s').replaceChildren();
+  for(let an=2007;an<=2026;an++){
+    const d=el('details'),g=el('div');g.className='deux';let fait=false;
+    d.append(el('summary','Saison '+an+'-'+(an+1)),g,calcul(an));
+    d.ontoggle=()=>{if(!d.open||fait)return;fait=true;
+      g.append(bloc('UEFA (clubs), avant la saison',['uefa|'+an]),bloc('FIFA (sélections)'+(TOURNOIS[an]?' : '+TOURNOIS[an]:''),TYPES.map(t=>t+'|'+an)))};
+    $('s').append(d);
+  }
+}
+$('fc').onchange=async()=>{try{fusion(JSON.parse(await $('fc').files[0].text()));normaliser();garder();page();joueurs();$('etat').textContent='Fichier repris.'}catch(e){$('etat').textContent='Fichier illisible.'}};
+$('dl').onclick=()=>{const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(D,null,1)],{type:'application/json'}));a.download='corrections.json';a.click()};
+const ALIAS={'bayern munich':'bayern munchen','internazionale':'inter','inter milan':'inter','psg':'paris saint germain','paris sg':'paris saint germain','olympique lyonnais':'lyon','olympique lyon':'lyon','olympique marseille':'marseille','sporting lisbon':'sporting cp'};
+const cleClub=n=>{const s=String(n).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').replace(/\b(fc|cf|afc|ac|sc|ssc|as|rc|club|de|1)\b/g,' ').replace(/ +/g,' ').trim();return ALIAS[s]||s};
+const NATIONS={'united states':'usa','korea republic':'south korea','ir iran':'iran','cote d ivoire':'ivory coast','turkiye':'turkey','czechia':'czech republic','china pr':'china','congo dr':'dr congo','cabo verde':'cape verde'};
+const cleNation=n=>{const k=cleClub(n);return NATIONS[k]||k};
+const simple=s=>String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const VARIANTES=[['manchester united','man united','man utd'],['manchester city','man city'],['milan','milan ac'],['inter','internazionale milano'],['roma','roma calcio'],['lazio','ss lazio','lazio roma'],['napoli','naples'],['juventus','juventus turin'],['bologna','bologna 1909'],['atalanta','atalanta bc','atalanta bergamo'],['bayern munchen','bayern'],['dortmund','borussia dortmund'],['leverkusen','bayer leverkusen','bayer 04 leverkusen'],['stuttgart','vfb stuttgart'],['wolfsburg','vfl wolfsburg'],['werder bremen','sv werder bremen'],['schalke','schalke 04'],['leipzig','rb leipzig','rasenballsport leipzig'],['eintracht frankfurt','sg eintracht frankfurt'],['nurnberg','nuremberg'],['atletico madrid','atletico','atletico madrid sad'],['betis','real betis','real betis balompie'],['athletic bilbao','athletic'],['porto','porto fc'],['zenit','zenit st petersburg','zenit saint petersburg'],['shakhtar donetsk','shakhtar'],['paris saint germain','psg'],['lyon','olympique lyonnais'],['marseille','olympique marseille'],['bordeaux','girondins bordeaux'],['lille','losc lille','losc'],['rennes','stade rennais'],['sochaux','sochaux montbeliard'],['guingamp','ea guingamp','en avant guingamp'],['montpellier','montpellier hsc'],['lens','racing lens'],['monaco','monaco fc'],['leicester','leicester city'],['tottenham','tottenham hotspur'],['wigan','wigan athletic']];
+const cleEq=n=>{const k=cleNation(n);const v=VARIANTES.find(x=>x.includes(k));return v?v[0]:k};
+const AUTRES={Argentina:'argentine',Spain:'espagne',England:'angleterre',Brazil:'bresil',Morocco:'maroc',Netherlands:'pays bas|holland',Belgium:'belgique',Germany:'allemagne',Croatia:'croatie',Colombia:'colombie',Mexico:'mexique',USA:'united states|etats unis',Japan:'japon',Switzerland:'suisse','IR Iran':'iran',Türkiye:'turkey|turquie',Ecuador:'equateur',Austria:'autriche','Korea Republic':'south korea|coree du sud',Australia:'australie',Algeria:'algerie',Egypt:'egypte',Norway:'norvege',"Côte d'Ivoire":'ivory coast',Sweden:'suede',Czechia:'czech republic|tchequie',Scotland:'ecosse',Tunisia:'tunisie','Congo DR':'dr congo|rd congo|democratic republic of the congo',Uzbekistan:'ouzbekistan','South Africa':'afrique du sud','Saudi Arabia':'arabie saoudite',Iraq:'irak',Jordan:'jordanie','Bosnia and Herzegovina':'bosnia herzegovina|bosnia|bosnie','Cabo Verde':'cape verde islands|cape verde|cap vert',Curaçao:'curacao',Haiti:'haiti','New Zealand':'nouvelle zelande'};
+const mots=s=>' '+simple(s).replace(/[^a-z0-9]+/g,' ').trim()+' ';
+function rangs(texte,noms){
+  let t=mots(texte);const r=new Set();
+  for(const [a,rang] of noms)while(t.includes(a)){r.add(rang);t=t.replace(a,' | ')}
+  return [...r];
+}
+/* recalcul à partir de la sauvegarde */
+let SAUVE=null;
+const saisonDe=x=>x.d.startsWith('2020-08')&&['Coupe nationale','Ligue des champions','Ligue Europa'].includes(x.cat)?2019:+x.d.slice(0,4)-(+x.d.slice(5,7)<8?1:0);
+function indexer(liste){return liste.flatMap((n,i)=>{const v=VARIANTES.find(g=>g.includes(cleEq(n)))||[];return [n,...(AUTRES[n]?AUTRES[n].split('|'):[]),...v].map(a=>[mots(a),i+1])}).sort((a,b)=>b[0].length-a[0].length)}
+function chargerSauvegarde(d){
+  SAUVE=d;const noms=[];
+  for(const [k,v] of Object.entries(d))if(k.startsWith('bo:classementv18:'))for(const j of Object.values(JSON.parse(v)))noms.push(j.nom);
+  ajouter(noms,D.joueurs);const connus=new Set(noms.map(cleNom));
+  D.joueurs.forEach(p=>{if(connus.has(cleNom(p.nom)))p.statut='valide'});
+  garder();joueurs();$('etat3').textContent='Sauvegarde chargée.';
+}
+function recalculer(an){
+  if(!SAUVE)return 'Charge d’abord ballon-dor-sauvegarde.json.';
+  const cache={},rates=new Set();let vus=0,changes=0,nouveaux=0;
+  const blocs=Object.keys(SAUVE).filter(k=>k.startsWith('bo:classementv18:')).map(k=>[k,JSON.parse(SAUVE[k])]);
+  for(const [,c] of blocs)for(const j of Object.values(c)){
+    let touche=false;
+    j.lignes=j.lignes.map(l=>{
+      const t=Array.isArray(l),y=t?{cat:l[0],niv:l[2],adv:l[3],d:l[4],m:l[5],note:l[6],eq:l[7],comp:l[8]}:l;
+      if(saisonDe(y)!==an)return l;
+      vus++;let adv=D.coefs[y.d+'|'+y.m+'|'+(y.eq||'')];
+      if(!adv&&y.cat!=='Championnat'){
+        const cle=(y.cat==='Sélection'?y.comp:'uefa')+'|'+an;
+        if(!D.rangs[cle])return l;
+        const n=cache[cle]||(cache[cle]=indexer(D.rangs[cle])),moi=rangs(y.eq||'',n)[0],autres=rangs(y.m,n).filter(r=>r!==moi);
+        if(!moi||autres.length!==1){rates.add(y.d+' '+y.m);return l}
+        adv=coef(autres[0]);
+      }
+      if(!adv||adv===y.adv)return l;
+      changes++;touche=true;
+      if(t){const m=[...l];m[3]=adv;return m}
+      return {...l,adv,pts:l.note*l.niv*adv};
+    });
+    if(touche)j.total=j.lignes.reduce((s,l)=>s+(Array.isArray(l)?l[6]*l[2]*l[3]:l.pts),0);
+  }
+  /* les nouveaux joueurs validés entrent dans la saison recalculée */
+  let bloc=blocs.find(b=>b[0]==='bo:classementv18:'+an);
+  const presents=new Set(blocs.flatMap(b=>Object.values(b[1]).map(j=>cleNom(j.nom))));
+  for(const p of D.joueurs){
+    if(p.statut!=='valide'||presents.has(cleNom(p.nom)))continue;
+    if(!bloc){bloc=['bo:classementv18:'+an,{}];blocs.push(bloc)}
+    bloc[1]['ajout:'+cleNom(p.nom)]={nom:p.nom,total:0,sans:0,ignores:[],lignes:[]};nouveaux++;
+  }
+  for(const [k,c] of blocs)SAUVE[k]=JSON.stringify(c);
+  return vus+' match(s), '+changes+' coefficient(s) modifié(s), '+nouveaux+' nouveau(x) joueur(s).'+(rates.size?' Adversaire non reconnu (ancien coefficient gardé) : '+[...rates].join(' ; '):'');
+}
+function calcul(an){
+  const s=el('p'),b=el('button','Recalculer la saison '+an+'-'+(an+1)),r=el('span');r.setAttribute('role','status');
+  b.onclick=()=>{r.textContent=recalculer(an)};s.append(b,r);return s;
+}
+$('fs').onchange=async()=>{try{chargerSauvegarde(JSON.parse(await $('fs').files[0].text()))}catch(e){$('etat3').textContent='Fichier illisible.'}};
+$('dls').onclick=()=>{if(!SAUVE){$('etat3').textContent='Charge d’abord la sauvegarde.';return}const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(SAUVE)],{type:'application/json'}));a.download='ballon-dor-sauvegarde.json';a.click()};
+$('val').onclick=()=>{D.joueurs.forEach(p=>p.statut='valide');garder();joueurs()};
+fetch('ballon-dor-sauvegarde.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(d=>d&&chargerSauvegarde(d)).catch(()=>{});
+normaliser();page();joueurs();
 </script></body></html>
